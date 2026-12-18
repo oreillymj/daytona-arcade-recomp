@@ -1,24 +1,27 @@
-# Recompile-Daytona.ps1
+# recompile.ps1
 #
 # PowerShell port of recompile.py.
 #
 # Recompiles the i960, TGP and sound-board programs from ROMs,
 # generates C++ sources, and builds the game.
 #
-# Intended to be dot-sourced by Zig-Setup.ps1 or invoked directly.
+# Run it directly (as zig-setup.ps1 -UsePowerShell does):
+#   powershell -ExecutionPolicy Bypass -File scripts\recompile.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\recompile.ps1 -Set daytona -BuildDir build-daytona
+#   powershell -ExecutionPolicy Bypass -File scripts\recompile.ps1 -FastInaccuracy
 #
-# Example:
-#   . .\scripts\Recompile-Daytona.ps1
-#   recompile
-#   recompile -Set daytona -BuildDir build-daytona
-#   recompile -FastInaccuracy $true
+# or dot-source it and call the function, which returns the exit code:
+#   . .\scripts\recompile.ps1
+#   recompile -Set daytona93
+#
+# -BuildDir is relative to the repository root, or an absolute path.
 #
 # Exit codes:
 #   0 = success
 #   1 = build or operational failure
 #   3 = ROM set rejected by m2import
 
-$script:RecompileRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script:RecompileRoot = Split-Path -Parent $PSScriptRoot
 
 
 function Invoke-RecompileCommand {
@@ -33,7 +36,8 @@ function Invoke-RecompileCommand {
 
     Write-Host ("+ {0} {1}" -f $FilePath, ($Arguments -join ' '))
 
-    & $FilePath @Arguments
+    # Out-Host: the tool's output is shown, and stays out of the caller's return value.
+    & $FilePath @Arguments | Out-Host
 
     $script:LastRecompileExitCode = $LASTEXITCODE
 
@@ -85,17 +89,23 @@ function recompile {
 
         [string] $Config = 'Release',
 
-        [bool] $FastInaccuracy = $false
+        [switch] $FastInaccuracy
     )
 
     $root = $script:RecompileRoot
-    $build = Join-Path $root $BuildDir
+    $build = if ([IO.Path]::IsPathRooted($BuildDir)) {
+        $BuildDir
+    } else {
+        Join-Path $root $BuildDir
+    }
     $cache = Join-Path (Join-Path $build 'rom_cache') $Set
 
+    # @( ) around the whole pipeline: one match alone would be a string, and $roms[0] its first letter.
     $roms = @(
-        (Join-Path $root "roms\$Set.zip")
-        (Join-Path $root "roms\$Set.7z")
-    ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+        "roms\$Set.zip", "roms\$Set.7z" |
+            ForEach-Object { Join-Path $root $_ } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+    )
 
     $buildCommand = @(
         '--build', $build,
@@ -112,7 +122,7 @@ function recompile {
             '-S', '.',
             '-B', $build,
             "-DM2_ROMSET=$Set"
-        ) | Out-Null
+        )
 
         # Import ROMs if any required cached files are missing.
         $requiredCacheFiles = @(
@@ -138,7 +148,7 @@ function recompile {
 
             Invoke-RecompileCommand -FilePath 'cmake' -Arguments (
                 $buildCommand + @('--target', 'm2import')
-            ) | Out-Null
+            )
 
             $m2import = Get-RecompileTool `
                 -Build $build `
@@ -165,7 +175,7 @@ function recompile {
                 'm2tgprecomp',
                 'm2sndrecomp'
             )
-        ) | Out-Null
+        )
 
         $m2recomp = Get-RecompileTool -Build $build -Config $Config -Name 'm2recomp'
         $m2tgprecomp = Get-RecompileTool -Build $build -Config $Config -Name 'm2tgprecomp'
@@ -198,8 +208,7 @@ function recompile {
             $recompArgs += '--fast_inaccuracy'
         }
 
-        Invoke-RecompileCommand -FilePath $m2recomp -Arguments $recompArgs |
-            Out-Null
+        Invoke-RecompileCommand -FilePath $m2recomp -Arguments $recompArgs
 
         # Generate TGP C++.
         $tgp = Join-Path (Join-Path $build 'gen') "${Set}_tgp"
@@ -214,8 +223,7 @@ function recompile {
             $tgpArgs += '--fast_inaccuracy'
         }
 
-        Invoke-RecompileCommand -FilePath $m2tgprecomp -Arguments $tgpArgs |
-            Out-Null
+        Invoke-RecompileCommand -FilePath $m2tgprecomp -Arguments $tgpArgs
 
         # Generate sound-board C++.
         $snd = Join-Path (Join-Path $build 'gen') "${Set}_snd"
@@ -224,18 +232,18 @@ function recompile {
         Invoke-RecompileCommand -FilePath $m2sndrecomp -Arguments @(
             (Join-Path $cache 'sound_program.bin'),
             (Join-Path $snd 'snd_gen.cpp')
-        ) | Out-Null
+        )
 
         # Reconfigure to include the newly generated C++ files.
         Invoke-RecompileCommand -FilePath 'cmake' -Arguments @(
             '-S', '.',
             '-B', $build
-        ) | Out-Null
+        )
 
         # Build the game and check tools.
         Invoke-RecompileCommand -FilePath 'cmake' -Arguments (
             $buildCommand + @('--parallel')
-        ) | Out-Null
+        )
 
         return 0
     }
@@ -247,4 +255,16 @@ function recompile {
         Set-Location -LiteralPath $oldLocation
     }
 }
-```
+
+# Run directly (not dot-sourced): recompile with the script's arguments.
+# try/catch: a bad argument is an error in the call itself, and must not exit 0.
+if ($MyInvocation.InvocationName -ne '.') {
+    $recompileExit = 1
+    try {
+        $recompileExit = recompile @args
+    }
+    catch {
+        Write-Host "recompile: $($_.Exception.Message)" -ForegroundColor Red
+    }
+    exit $recompileExit
+}

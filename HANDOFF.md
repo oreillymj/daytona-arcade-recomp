@@ -1,5 +1,18 @@
 # Handoff
 
+## Windows: recompile.ps1 (2026-12-18)
+
+`zig-setup.ps1 -UsePowerShell` reported success without recompiling: run with
+`-File`, `scripts/recompile.ps1` only defined its function. It now runs it.
+Also wrong, and fixed: the repository root (one folder too high), a single ROM
+archive (PowerShell unrolls a one-item list to a string, so m2import got its
+first letter), absolute `-BuildDir`, discarded tool output, and
+`-UsePowerShell` lost when zig-setup.ps1 elevates itself.
+
+Tested with Zig 0.17.0 and one `daytona93.7z`: import, the three recompilers
+and the full build, exit 0; an unknown `-Set` exits 1. Not tested: Revision A,
+and zig-setup.ps1 itself from start to finish.
+
 ## Widescreen opponent visibility (2026-10-14)
 
 Both ROM revisions use enhancement hooks before the opponent car-cell bit test

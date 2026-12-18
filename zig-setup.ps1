@@ -25,7 +25,7 @@ $ErrorActionPreference = "Stop"
 #   - Fetches the pinned external repositories
 #   - Performs the native Windows Zig build if a ROM exists
 #   - Enable Powershell scripts with powershell -ExecutionPolicy Bypass -File zig-setup.ps1 or  Set-ExecutionPolicy unrestricted
-#   - To recompile without Python or pulling from github - powershell -ExecutionPolicy Bypass -File zig-setup-revised.ps1 -UsePowerShell
+#   - To recompile without Python or pulling from github - powershell -ExecutionPolicy Bypass -File zig-setup.ps1 -UsePowerShell
 #
 # External repositories remain pinned to known commits.
 # Only the main Daytona repository is updated with git pull.
@@ -112,7 +112,7 @@ if (-not $principal.IsInRole(
 	}
 	
 	if ($UsePowerShell) {
-		$argusments += "-UsePowerShell"
+		$arguments += "-UsePowerShell"
 	}
 	
 	if (-not [string]::IsNullOrWhiteSpace($BuildFolder)) {
